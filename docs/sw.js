@@ -1,5 +1,5 @@
 // Offline shell: network first, falling back to the cache. API calls (other origins) are never cached.
-const CACHE = "correctme-shell-v1";
+const CACHE = "correctme-shell-v2";
 const SHELL = ["./", "index.html", "style.css", "app.js", "lib.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", (event) => {
