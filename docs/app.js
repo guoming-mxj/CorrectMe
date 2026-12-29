@@ -8,11 +8,11 @@ import {
 // ------------------------------------------------------------------ storage
 
 const DEFAULTS = {
-  baseUrl: "https://api.groq.com/openai/v1",
+  baseUrl: "https://api.siliconflow.cn/v1",
   apiKey: "",
-  model: "openai/gpt-oss-120b",
-  sttModel: "whisper-large-v3",
-  engine: "auto", // auto | browser | whisper
+  model: "Qwen/Qwen2.5-7B-Instruct",
+  sttModel: "FunAudioLLM/SenseVoiceSmall",
+  engine: "whisper", // 国内浏览器内置语音识别依赖 Google 服务，默认走 Whisper 兼容接口
   level: "B2",
   language: "en", // en | zh (the language you practise)
   levelZh: "HSK4",
@@ -45,11 +45,21 @@ const levelFor = (l) => (l === "zh" ? settings.levelZh : settings.level);
 const saveSettings = () => writeJSON("cm_settings", settings);
 const saveDeck = () => writeJSON("cm_deck", deck);
 
-// 升级旧版默认设置：印尼语释义 / C2 难度 → 简体中文 / B2（仅执行一次）
-if (saved && (saved.nativeLanguage === "Indonesian" || saved.level === "C2")) {
-  if (saved.nativeLanguage === "Indonesian") settings.nativeLanguage = DEFAULTS.nativeLanguage;
-  if (saved.level === "C2") settings.level = DEFAULTS.level;
-  saveSettings();
+// 升级旧版默认设置：印尼语释义 / C2 / Groq 后端 → 简体中文 / B2 / 硅基流动（仅执行一次）
+if (saved) {
+  let changed = false;
+  if (saved.nativeLanguage === "Indonesian") { settings.nativeLanguage = DEFAULTS.nativeLanguage; changed = true; }
+  if (saved.level === "C2") { settings.level = DEFAULTS.level; changed = true; }
+  if (saved.baseUrl === "https://api.groq.com/openai/v1" || saved.engine === "auto") {
+    settings.baseUrl = DEFAULTS.baseUrl;
+    settings.model = DEFAULTS.model;
+    settings.sttModel = DEFAULTS.sttModel;
+    settings.engine = DEFAULTS.engine;
+    // Groq 的 Key 在硅基流动不能用，清空以免误导
+    settings.apiKey = "";
+    changed = true;
+  }
+  if (changed) saveSettings();
 }
 
 // ------------------------------------------------------------------ tiny DOM helper
@@ -88,7 +98,7 @@ const SPEECH_ERRORS = {
   "not-allowed": "麦克风权限被拒绝。请在浏览器设置中允许此站点使用麦克风。",
   "service-not-allowed": "当前浏览器不允许语音识别。请在「设置」中改用 Whisper 引擎。",
   "audio-capture": "未找到麦克风。",
-  network: "浏览器语音识别需要联网，请检查网络连接。",
+  network: "浏览器内置语音识别服务连接失败（国内网络通常无法访问 Google 服务），请在「设置」中把语音识别引擎改为 Whisper。",
   "no-speech": "没有听到声音，请靠近麦克风重试。",
 };
 
@@ -149,11 +159,7 @@ async function whisperCapture() {
       const form = new FormData();
       form.append("file", new Blob(chunks, { type }), `speech.${ext}`);
       form.append("model", settings.sttModel);
-      form.append("language", lang());
-      if (lang() === "zh") form.append("prompt", "以下是普通话的句子，使用简体中文。");
-      form.append("response_format", "verbose_json");
-      form.append("timestamp_granularities[]", "word");
-      form.append("timestamp_granularities[]", "segment");
+      // 只发 model + file：兼容硅基流动 SenseVoiceSmall 等国内 ASR，也兼容标准 Whisper 接口
       const json = await apiFetch("/audio/transcriptions", { method: "POST", body: form });
       done({ text: (json.text || "").trim(), words: whisperToHeard(json, lang()) });
     } catch (err) {
@@ -362,7 +368,7 @@ function renderPractice() {
   const box = el("section", {}, messageBox());
   if (needsKey()) {
     box.append(
-      el("div", { class: "notice" }, "请先在「设置」里填写 API Key（console.groq.com 可免费申请），再回来练习。")
+      el("div", { class: "notice" }, "请先在「设置」里填写 API Key（cloud.siliconflow.cn 可免费申请），再回来练习。")
     );
   }
   if (state.step === "partner") box.append(partnerStep());
@@ -768,11 +774,11 @@ function renderSettings() {
       } }, "获取模型列表")),
     status,
     ...select("engine", "语音识别引擎", [
-      ["auto", "自动（优先浏览器，不支持时用 Whisper）"],
-      ["browser", "浏览器（免费、快，但识别较宽松）"],
-      ["whisper", "Whisper（通过 API Key，更严格，iPhone 可用）"],
+      ["whisper", "云端转写（推荐，国内直连，无需 Google 服务）"],
+      ["browser", "浏览器内置（需访问 Google 服务，国内通常不可用）"],
+      ["auto", "自动（优先浏览器，不支持时用云端）"],
     ]),
-    ...field("sttModel", "Whisper 模型", { autocomplete: "off", autocapitalize: "off" }),
+    ...field("sttModel", "语音转写模型", { autocomplete: "off", autocapitalize: "off" }),
     ...select("language", "练习的语言", Object.entries(LANGUAGES)),
     ...select("level", "英文回复难度", Object.keys(LEVELS).map((k) => [k, k])),
     ...select("levelZh", "中文回复难度 (HSK)", Object.keys(LEVELS_ZH).map((k) => [k, k])),
@@ -785,7 +791,7 @@ function renderSettings() {
         state.message = { kind: "notice", text: "已从当前浏览器清除 API Key。" };
         render();
       } }, "清除 Key")),
-    el("p", { class: "muted" }, "可在 console.groq.com 免费申请 Key，请勿泄露给他人。")
+    el("p", { class: "muted" }, "可在 cloud.siliconflow.cn 免费申请 Key（需实名认证），请勿泄露给他人。")
   );
 }
 
