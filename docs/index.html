@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>CorrectMe</title>
+  <meta name="description" content="AI 英语口语教练：自己朗读高阶回复，获得逐词发音评分。">
+  <meta name="theme-color" content="#0f766e">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <h1>CorrectMe</h1>
+    <span>
+      <button id="lang-btn" class="badge" type="button" aria-label="切换练习语言"></button>
+      <span id="engine-badge" class="badge" aria-live="polite"></span>
+    </span>
+  </header>
+  <main id="view" aria-live="polite"></main>
+  <nav class="tabs" aria-label="菜单">
+    <button data-tab="practice" class="tab">练习</button>
+    <button data-tab="correct" class="tab">纠错</button>
+    <button data-tab="deck" class="tab">词卡 <span id="due-count" class="pill" hidden></span></button>
+    <button data-tab="settings" class="tab">设置</button>
+  </nav>
+  <noscript><p class="notice">CorrectMe 需要启用 JavaScript。</p></noscript>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
