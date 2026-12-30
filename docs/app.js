@@ -417,15 +417,7 @@ function needsKey() {
 }
 
 function updateChrome() {
-  document.getElementById("lang-btn").addEventListener("click", () => {
-  if (state.recording) return;
-  settings = { ...settings, language: lang() === "zh" ? "en" : "zh" };
-  saveSettings();
-  Object.assign(state, { deckFilter: lang(), step: "partner", partnerText: "", reply: null, result: null, history: [], message: null });
-  state.correct = { ...state.correct, text: "", result: null };
-  render();
-});
-document.querySelectorAll(".tab").forEach((b) => {
+  document.querySelectorAll(".tab").forEach((b) => {
     if (b.dataset.tab === state.tab) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   });
@@ -957,6 +949,15 @@ function renderSettings() {
 
 // ------------------------------------------------------------------ boot
 
+document.getElementById("lang-btn").addEventListener("click", () => {
+  if (state.recording) return;
+  stopSpeakingQuietly();
+  settings = { ...settings, language: lang() === "zh" ? "en" : "zh" };
+  saveSettings();
+  Object.assign(state, { deckFilter: lang(), step: "partner", partnerText: "", reply: null, result: null, history: [], message: null });
+  state.correct = { ...state.correct, text: "", result: null };
+  render();
+});
 document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => go(b.dataset.tab)));
 if (needsKey()) state.tab = "settings";
 render();
