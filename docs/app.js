@@ -312,8 +312,16 @@ document.querySelectorAll(".tab").forEach((b) => {
     chosenEngine() === "browser" ? "识别：浏览器" : "识别：Whisper";
 }
 
+// 今日头条 / 微信 / QQ 等 App 内置 WebView 默认不向网页透传麦克风权限
+const inAppBrowser = () => /Toutiao|NewsArticle|bytedance|MicroMessenger|QQ\/|Weibo|AlipayClient/i.test(navigator.userAgent || "");
+
 function render() {
+  const banner = inAppBrowser()
+    ? [el("div", { class: "error", role: "alert" },
+        "当前在 App 内置浏览器中，无法使用麦克风。请点右上角「···」→「在浏览器中打开」，选 Chrome 或系统浏览器，再「添加到主屏幕」。")]
+    : [];
   view.replaceChildren(
+    ...banner,
     state.tab === "practice" ? renderPractice()
       : state.tab === "correct" ? renderCorrect()
       : state.tab === "deck" ? renderDeck()
