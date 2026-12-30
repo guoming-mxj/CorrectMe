@@ -206,6 +206,7 @@ async function apiFetch(path, init = {}, cfg = settings) {
     try { detail = JSON.parse(text).error?.message || detail; } catch { /* keep raw text */ }
     const hint =
       res.status === 401 ? "\nAPI Key 错误或已失效。"
+      : res.status === 402 ? "\n账户余额不足，请到 cloud.siliconflow.cn 充值（对话与转写免费，语音合成按量计费）。"
       : res.status === 404 ? "\n模型名称错误或当前账号不可用。请在「设置」中点「获取模型列表」。"
       : res.status === 429 ? "\n免费额度已用尽，请稍后再试。"
       : "";
@@ -308,9 +309,10 @@ function playAudioBlob(blob, key, onFail) {
 }
 
 async function speakWithSiliconFlow(text, language, key, onFail) {
-  if (!settings.apiKey) { onFail(); return; }
+  if (!settings.apiKey) { onFail("未填写 API Key"); return; }
   const ctrl = new AbortController();
   speakingAbort = ctrl;
+  let reason = "";
   try {
     const res = await fetch(settings.baseUrl.replace(/\/+$/, "") + "/audio/speech", {
       method: "POST",
@@ -324,15 +326,15 @@ async function speakWithSiliconFlow(text, language, key, onFail) {
       }),
       signal: ctrl.signal,
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) { reason = res.status === 402 ? "硅基流动账户余额不足" : `HTTP ${res.status}`; throw new Error(reason); }
     const blob = await res.blob();
     speakingAbort = null;
     if (state.speaking !== key) return;
-    playAudioBlob(blob, key, onFail);
+    playAudioBlob(blob, key, () => onFail(reason));
   } catch {
     speakingAbort = null;
     if (ctrl.signal.aborted || state.speaking !== key) return;
-    onFail();
+    onFail(reason || "网络或 TTS 服务不可用");
   }
 }
 
@@ -359,7 +361,9 @@ function speakWithCloud(text, language, key, onFail) {
   const a = new Audio(url(clip));
   speakingAudio = a;
   state.speaking = key;
-  const finish = () => { if (state.speaking === key) { state.speaking = null; speakingAudio = null; render(); } };
+  let timer = null;
+  const clear = () => { if (timer) { clearTimeout(timer); timer = null; } };
+  const finish = () => { clear(); if (state.speaking === key) { state.speaking = null; speakingAudio = null; render(); } };
   a.onended = finish;
   a.onerror = () => {
     if (state.speaking !== key) return;
@@ -368,30 +372,33 @@ function speakWithCloud(text, language, key, onFail) {
       const a2 = new Audio(url(clean));
       speakingAudio = a2;
       a2.onended = finish;
-      a2.onerror = () => {
+      const retryFail = () => {
         if (state.speaking !== key) return;
-        state.speaking = null; speakingAudio = null; onFail();
+        clear(); state.speaking = null; speakingAudio = null; onFail();
       };
+      a2.onerror = retryFail;
       a2.play().catch(() => a2.onerror());
+      timer = setTimeout(retryFail, 6000);
       return;
     }
-    state.speaking = null; speakingAudio = null; onFail();
+    clear(); state.speaking = null; speakingAudio = null; onFail();
   };
   a.play().catch(() => a.onerror());
+  timer = setTimeout(() => a.onerror(), 6000);
 }
 
 function speak(text, language, key) {
   if (state.speaking === key) { stopSpeakingQuietly(); render(); return; }
   stopSpeakingQuietly();
   state.speaking = key;
-  speakWithSiliconFlow(text, language, key, () => {
+  speakWithSiliconFlow(text, language, key, (reason) => {
     if (state.speaking !== key) return;
     speakWithCloud(text, language, key, () => {
       if (state.speaking !== key) return;
       speakWithBrowser(text, language, key, () => {
         if (state.speaking !== key) return;
         state.speaking = null;
-        state.message = { kind: "error", text: "朗读失败，请检查网络或确认 API Key 可用。" };
+        state.message = { kind: "error", text: `朗读失败（${reason || "免费朗读不可用"}）：请到 cloud.siliconflow.cn 充值，或换 Chrome 打开。` };
         render();
       });
       render();
