@@ -276,45 +276,78 @@ function go(tab) {
   render();
 }
 
-// ------------------------------------------------------------------ free read-aloud (browser TTS)
+// ------------------------------------------------------------------ free read-aloud (cloud audio, browser TTS fallback)
+
+let speakingAudio = null;
 
 function stopSpeakingQuietly() {
   if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  if (speakingAudio) {
+    speakingAudio.pause();
+    speakingAudio.removeAttribute("src");
+    speakingAudio = null;
+  }
   state.speaking = null;
 }
 
-function speak(text, language, key) {
-  if (!("speechSynthesis" in window) || !window.SpeechSynthesisUtterance) {
-    state.message = { kind: "error", text: "当前浏览器不支持朗读，请改用 Chrome 或手机自带浏览器。" };
-    render();
-    return;
-  }
-  if (state.speaking === key) {
-    stopSpeakingQuietly();
-    render();
-    return;
-  }
-  stopSpeakingQuietly();
+function speakWithBrowser(text, language, key, onFail) {
+  if (!("speechSynthesis" in window) || !window.SpeechSynthesisUtterance) { onFail(); return; }
   const u = new SpeechSynthesisUtterance(text);
   u.lang = language === "zh" ? "zh-CN" : "en-US";
   const prefix = language === "zh" ? "zh" : "en";
   const voice = (window.speechSynthesis.getVoices() || []).find((v) => (v.lang || "").toLowerCase().startsWith(prefix));
   if (voice) u.voice = voice;
   u.rate = 0.9;
-  state.speaking = key;
   u.onend = () => { if (state.speaking === key) { state.speaking = null; render(); } };
   u.onerror = (e) => {
     if (state.speaking !== key) return;
-    state.speaking = null;
-    if (e.error && !["interrupted", "canceled"].includes(e.error)) {
-      state.message = {
-        kind: "error",
-        text: "朗读失败：手机可能缺少英文语音包，可到「系统设置 → 语言和输入法 → 文字转语音」安装，或换 Chrome 打开。",
-      };
-    }
-    render();
+    if (e.error === "interrupted" || e.error === "canceled") { state.speaking = null; render(); return; }
+    onFail();
   };
   window.speechSynthesis.speak(u);
+}
+
+function speakWithCloud(text, language, key, onFail) {
+  const clip = text.slice(0, 200);
+  const url = (t) => `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(t)}&type=${language === "zh" ? 1 : 2}`;
+  const a = new Audio(url(clip));
+  speakingAudio = a;
+  state.speaking = key;
+  const finish = () => { if (state.speaking === key) { state.speaking = null; speakingAudio = null; render(); } };
+  a.onended = finish;
+  a.onerror = () => {
+    if (state.speaking !== key) return;
+    const clean = clip.replace(/[?!！？,.;:：；，。]/g, "").trim();
+    if (clean && clean !== clip) {
+      const a2 = new Audio(url(clean));
+      speakingAudio = a2;
+      a2.onended = finish;
+      a2.onerror = () => {
+        if (state.speaking !== key) return;
+        state.speaking = null; speakingAudio = null; onFail();
+      };
+      a2.play().catch(() => a2.onerror());
+      return;
+    }
+    state.speaking = null; speakingAudio = null; onFail();
+  };
+  a.play().catch(() => a.onerror());
+}
+
+function speak(text, language, key) {
+  if (state.speaking === key) { stopSpeakingQuietly(); render(); return; }
+  stopSpeakingQuietly();
+  state.speaking = key;
+  speakWithCloud(text, language, key, () => {
+    if (state.speaking !== key) return;
+    speakWithBrowser(text, language, key, () => {
+      if (state.speaking !== key) return;
+      state.speaking = null;
+      state.message = { kind: "error", text: "朗读失败，请检查网络或换 Chrome 打开。" };
+      render();
+    });
+    render();
+  });
   render();
 }
 
