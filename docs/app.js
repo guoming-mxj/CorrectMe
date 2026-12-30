@@ -262,6 +262,7 @@ const state = {
   recording: null, // active capture handle
   live: "",
   message: null, // {kind: 'error'|'notice', text}
+  speaking: null, // key of currently spoken text
   addedWords: 0,
   review: { revealed: false },
   correct: { text: "", speaker: "self", result: null, analyzed: "", loading: false, added: 0 },
@@ -269,8 +270,51 @@ const state = {
 
 function go(tab) {
   stopRecordingQuietly();
+  stopSpeakingQuietly();
   state.tab = tab;
   state.message = null;
+  render();
+}
+
+// ------------------------------------------------------------------ free read-aloud (browser TTS)
+
+function stopSpeakingQuietly() {
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  state.speaking = null;
+}
+
+function speak(text, language, key) {
+  if (!("speechSynthesis" in window) || !window.SpeechSynthesisUtterance) {
+    state.message = { kind: "error", text: "当前浏览器不支持朗读，请改用 Chrome 或手机自带浏览器。" };
+    render();
+    return;
+  }
+  if (state.speaking === key) {
+    stopSpeakingQuietly();
+    render();
+    return;
+  }
+  stopSpeakingQuietly();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = language === "zh" ? "zh-CN" : "en-US";
+  const prefix = language === "zh" ? "zh" : "en";
+  const voice = (window.speechSynthesis.getVoices() || []).find((v) => (v.lang || "").toLowerCase().startsWith(prefix));
+  if (voice) u.voice = voice;
+  u.rate = 0.9;
+  state.speaking = key;
+  u.onend = () => { if (state.speaking === key) { state.speaking = null; render(); } };
+  u.onerror = (e) => {
+    if (state.speaking !== key) return;
+    state.speaking = null;
+    if (e.error && !["interrupted", "canceled"].includes(e.error)) {
+      state.message = {
+        kind: "error",
+        text: "朗读失败：手机可能缺少英文语音包，可到「系统设置 → 语言和输入法 → 文字转语音」安装，或换 Chrome 打开。",
+      };
+    }
+    render();
+  };
+  window.speechSynthesis.speak(u);
   render();
 }
 
@@ -503,6 +547,14 @@ function repliesStep() {
     el("p", { class: "muted" }, r.context ?? `对方： “${state.partnerText.trim()}”`),
     option("natural", r.labels?.natural ?? "自然表达"),
     option("advanced", r.labels?.advanced ?? "进阶表达"),
+    el("div", { class: "row" },
+      el("button", { class: "btn secondary", type: "button",
+        onclick: () => speak(r.natural, r.language, "natural") },
+        state.speaking === "natural" ? "⏹ 停止朗读（自然）" : "🔊 朗读自然表达"),
+      el("button", { class: "btn secondary", type: "button",
+        onclick: () => speak(r.advanced, r.language, "advanced") },
+        state.speaking === "advanced" ? "⏹ 停止朗读（进阶）" : "🔊 朗读进阶表达")
+    ),
     r.targetWords.length ? el("h3", {}, "目标词汇") : null,
     ...r.targetWords.map(targetLine),
     state.addedWords ? el("p", { class: "muted" }, `已加入词卡 ${state.addedWords} 个新词。`) : null,
@@ -677,7 +729,17 @@ function correctionResult(c) {
     el("div", { class: "card" }, el("div", { class: "label" }, "订正版本"), el("div", {}, r.corrected),
       r.correctedPinyin ? el("div", { class: "muted" }, r.correctedPinyin) : null),
     r.polished !== r.corrected ? el("div", { class: "card" }, el("div", { class: "label" }, "高阶版本"), el("div", {}, r.polished),
-      r.polishedPinyin ? el("div", { class: "muted" }, r.polishedPinyin) : null) : null
+      r.polishedPinyin ? el("div", { class: "muted" }, r.polishedPinyin) : null) : null,
+    el("div", { class: "row" },
+      el("button", { class: "btn secondary", type: "button",
+        onclick: () => speak(r.corrected, r.language || lang(), "corrected") },
+        state.speaking === "corrected" ? "⏹ 停止朗读" : "🔊 朗读订正版本"),
+      r.polished !== r.corrected
+        ? el("button", { class: "btn secondary", type: "button",
+            onclick: () => speak(r.polished, r.language || lang(), "polished") },
+            state.speaking === "polished" ? "⏹ 停止朗读" : "🔊 朗读高阶版本")
+        : null
+    )
   );
   if (r.targetWords.length) {
     out.append(el("h3", {}, "目标词汇"),
