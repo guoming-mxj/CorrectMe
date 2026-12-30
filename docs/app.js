@@ -398,7 +398,12 @@ function speak(text, language, key) {
       speakWithBrowser(text, language, key, () => {
         if (state.speaking !== key) return;
         state.speaking = null;
-        state.message = { kind: "error", text: `朗读失败（${reason || "免费朗读不可用"}）：请到 cloud.siliconflow.cn 充值，或换 Chrome 打开。` };
+        state.message = {
+          kind: "error",
+          text: reason === "硅基流动账户余额不足"
+            ? "朗读失败：硅基流动账户欠费拦截，代金券需先充值任意金额（最低 0.01 元）才能激活。请到 cloud.siliconflow.cn → 余额充值。"
+            : `朗读失败（${reason || "免费朗读不可用"}）：请检查网络或换 Chrome 打开。`,
+        };
         render();
       });
       render();
