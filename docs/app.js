@@ -276,18 +276,64 @@ function go(tab) {
   render();
 }
 
-// ------------------------------------------------------------------ free read-aloud (cloud audio, browser TTS fallback)
+// ------------------------------------------------------------------ read-aloud (SiliconFlow TTS, free cloud fallback, browser TTS)
 
 let speakingAudio = null;
+let speakingAbort = null;
 
 function stopSpeakingQuietly() {
   if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  if (speakingAbort) { speakingAbort.abort(); speakingAbort = null; }
   if (speakingAudio) {
     speakingAudio.pause();
     speakingAudio.removeAttribute("src");
     speakingAudio = null;
   }
   state.speaking = null;
+}
+
+function playAudioBlob(blob, key, onFail) {
+  const url = URL.createObjectURL(blob);
+  const a = new Audio(url);
+  speakingAudio = a;
+  state.speaking = key;
+  const finish = () => {
+    if (state.speaking === key) { state.speaking = null; speakingAudio = null; render(); }
+    URL.revokeObjectURL(url);
+  };
+  a.onended = finish;
+  a.onerror = () => { finish(); onFail(); };
+  a.play().catch(() => { finish(); onFail(); });
+  render();
+}
+
+async function speakWithSiliconFlow(text, language, key, onFail) {
+  if (!settings.apiKey) { onFail(); return; }
+  const ctrl = new AbortController();
+  speakingAbort = ctrl;
+  try {
+    const res = await fetch(settings.baseUrl.replace(/\/+$/, "") + "/audio/speech", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${settings.apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "FunAudioLLM/CosyVoice2-0.5B",
+        input: text.slice(0, 200),
+        voice: "FunAudioLLM/CosyVoice2-0.5B:alex",
+        response_format: "mp3",
+        speed: 0.9,
+      }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    speakingAbort = null;
+    if (state.speaking !== key) return;
+    playAudioBlob(blob, key, onFail);
+  } catch {
+    speakingAbort = null;
+    if (ctrl.signal.aborted || state.speaking !== key) return;
+    onFail();
+  }
 }
 
 function speakWithBrowser(text, language, key, onFail) {
@@ -338,15 +384,18 @@ function speak(text, language, key) {
   if (state.speaking === key) { stopSpeakingQuietly(); render(); return; }
   stopSpeakingQuietly();
   state.speaking = key;
-  speakWithCloud(text, language, key, () => {
+  speakWithSiliconFlow(text, language, key, () => {
     if (state.speaking !== key) return;
-    speakWithBrowser(text, language, key, () => {
+    speakWithCloud(text, language, key, () => {
       if (state.speaking !== key) return;
-      state.speaking = null;
-      state.message = { kind: "error", text: "朗读失败，请检查网络或换 Chrome 打开。" };
+      speakWithBrowser(text, language, key, () => {
+        if (state.speaking !== key) return;
+        state.speaking = null;
+        state.message = { kind: "error", text: "朗读失败，请检查网络或确认 API Key 可用。" };
+        render();
+      });
       render();
     });
-    render();
   });
   render();
 }
