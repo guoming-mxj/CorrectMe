@@ -95,7 +95,7 @@ function chosenEngine() {
 }
 
 const SPEECH_ERRORS = {
-  "not-allowed": "麦克风权限被拒绝。请在浏览器设置中允许此站点使用麦克风。",
+  "not-allowed": "麦克风权限被拒绝：请同时检查浏览器站点设置和手机系统应用权限。",
   "service-not-allowed": "当前浏览器不允许语音识别。请在「设置」中改用 Whisper 引擎。",
   "audio-capture": "未找到麦克风。",
   network: "浏览器内置语音识别服务连接失败（国内网络通常无法访问 Google 服务），请在「设置」中把语音识别引擎改为 Whisper。",
@@ -141,8 +141,16 @@ async function whisperCapture() {
   let stream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  } catch {
-    return { error: SPEECH_ERRORS["not-allowed"] };
+  } catch (err) {
+    const name = err?.name || "未知错误";
+    const hint = {
+      SecurityError: "当前页面不是 HTTPS 安全环境，或浏览器禁用了录音接口",
+      NotAllowedError: "麦克风权限被拒绝：请同时检查浏览器站点设置和手机系统应用权限",
+      NotReadableError: "麦克风正被其他应用占用，或被系统禁用",
+      NotFoundError: "未检测到麦克风设备",
+      OverconstrainedError: "麦克风参数不受支持",
+    }[name];
+    return { error: hint || `无法启动麦克风（${name}）` };
   }
   const mimeType = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"]
     .find((t) => MediaRecorder.isTypeSupported?.(t));
